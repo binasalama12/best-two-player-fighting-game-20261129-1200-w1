@@ -1,18 +1,34 @@
-// Seeded RNG (mulberry32) so screenshot scenes are deterministic:
-// the same seed always stages the same frame.
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function next() {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+// Ember Clash — small seeded random source (mulberry32 family).
+// The simulation only ever draws from one of these, so a seed fully
+// determines a staged scene: same seed, same frame, every time.
+
+export function createRng(seed) {
+  let state = (seed >>> 0) || 0x9e3779b9;
+
+  function next() {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  return {
+    next,
+    range(lo, hi) {
+      return lo + next() * (hi - lo);
+    },
+    int(lo, hi) {
+      return Math.floor(lo + next() * (hi - lo + 1));
+    },
+    chance(p) {
+      return next() < p;
+    },
+    sign() {
+      return next() < 0.5 ? -1 : 1;
+    },
+    pick(list) {
+      return list[Math.floor(next() * list.length)];
+    },
   };
 }
-export function pick(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
-/** Uniform float in [lo, hi) from the seeded stream. */
-export function range(rng, lo, hi) { return lo + rng() * (hi - lo); }
-/** True with probability p, drawn from the seeded stream. */
-export function chance(rng, p) { return rng() < p; }
-/** Uniform integer in [lo, hi] inclusive, from the seeded stream. */
-export function intIn(rng, lo, hi) { return lo + Math.floor(rng() * (hi - lo + 1)); }

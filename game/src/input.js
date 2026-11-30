@@ -1,54 +1,68 @@
-// Keyboard + mouse input. Two players share one keyboard; the mouse
-// clicks the title-screen buttons. Keys are read by `code`, so layout
-// does not matter. A double-tap of a direction key within 15 frames is
-// reported as a dash for that frame.
-import { KEYS } from './config.js';
-const down = new Set();
-const pressed = new Set();
-const lastTap = new Map(); // code -> frame of the previous fresh press
-let frameNo = 0;
-const dashes = new Set(); // codes double-tapped on this frame
-export const mouse = { x: 0, y: 0, clicked: false, clickX: 0, clickY: 0 };
-export function initInput(canvas) {
-  window.addEventListener('keydown', (e) => {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
-    if (!e.repeat) {
-      pressed.add(e.code);
-      const prev = lastTap.get(e.code);
-      if (prev !== undefined && frameNo - prev <= 15) dashes.add(e.code);
-      lastTap.set(e.code, frameNo);
-    }
-    down.add(e.code);
-  });
-  window.addEventListener('keyup', (e) => down.delete(e.code));
-  canvas.addEventListener('mousemove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouse.x = (e.clientX - r.left) * (canvas.width / r.width);
-    mouse.y = (e.clientY - r.top) * (canvas.height / r.height);
-  });
-  canvas.addEventListener('mousedown', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouse.clickX = (e.clientX - r.left) * (canvas.width / r.width);
-    mouse.clickY = (e.clientY - r.top) * (canvas.height / r.height);
-    mouse.clicked = true;
-  });
-}
-export function isDown(code) { return down.has(code); }
-export function wasPressed(code) { return pressed.has(code); }
-export function endFrame() { pressed.clear(); dashes.clear(); mouse.clicked = false; frameNo += 1; }
-/** Read the held movement/attack state of one player ('p1' | 'p2'). */
-export function readPlayer(which) {
-  const k = KEYS[which];
+// Ember Clash — keyboard state for two players on one keyboard.
+// Tracks held keys plus "pressed this step" edges, and forgets everything
+// when the window loses focus so nobody walks off a cliff on alt-tab.
+
+const KEYMAPS = [
+  { left: "KeyA", right: "KeyD", jump: "KeyW", block: "KeyS", jab: "KeyF", kick: "KeyG", special: "KeyH" },
+  { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", block: "ArrowDown", jab: "Comma", kick: "Period", special: "Slash" },
+];
+
+export function blankInput() {
   return {
-    left: down.has(k.left),
-    right: down.has(k.right),
-    jump: pressed.has(k.jump),
-    block: down.has(k.block),
-    jab: pressed.has(k.jab),
-    kick: pressed.has(k.kick),
-    special: pressed.has(k.special),
-    dashLeft: dashes.has(k.left),
-    dashRight: dashes.has(k.right),
+    left: false, right: false, jump: false, block: false,
+    jab: false, kick: false, special: false,
+    jumpPressed: false, jabPressed: false, kickPressed: false, specialPressed: false,
+    startPressed: false, mutePressed: false,
   };
 }
-export function anyKey() { return pressed.size > 0; }
+
+export class Input {
+  constructor() {
+    this.down = new Set();
+    this.pressed = new Set();
+    this.onKeyDown = (ev) => {
+      if (!ev.repeat) this.pressed.add(ev.code);
+      this.down.add(ev.code);
+      if (ev.code.startsWith("Arrow") || ev.code === "Space") ev.preventDefault();
+    };
+    this.onKeyUp = (ev) => {
+      this.down.delete(ev.code);
+    };
+    this.onBlur = () => {
+      this.down.clear();
+      this.pressed.clear();
+    };
+  }
+
+  attach() {
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
+    document.addEventListener("visibilitychange", this.onBlur);
+  }
+
+  detach() {
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onBlur);
+    document.removeEventListener("visibilitychange", this.onBlur);
+  }
+
+  // A plain snapshot for one player (0 or 1), in the shape the world eats.
+  snapshot(player) {
+    const map = KEYMAPS[player];
+    const snap = blankInput();
+    for (const action of Object.keys(map)) {
+      snap[action] = this.down.has(map[action]);
+      snap[action + "Pressed"] = this.pressed.has(map[action]);
+    }
+    snap.startPressed = this.pressed.has("Enter");
+    snap.mutePressed = this.pressed.has("KeyM");
+    return snap;
+  }
+
+  // Edges live for exactly one simulation step.
+  endStep() {
+    this.pressed.clear();
+  }
+}
